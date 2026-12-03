@@ -120,7 +120,7 @@ type Record struct {
 	// Compaction is Codex's explicit native marker. Nil means no matching
 	// native Codex call established whether a gateway row compacted.
 	Compaction *bool `json:"compaction,omitempty"`
-	// FirstReasoning: ms to the reply's first sign of reasoning, streamed or sealed (a reasoning delta, a reasoning item's or thinking block's start); 0 for none.
+	// FirstReasoning: ms to the reply's first sign of reasoning, streamed or sealed (a reasoning delta, a reasoning item's or thinking block's start, or a sealed one's start once its reasoning streamed); 0 for none.
 	FirstReasoning int64 `json:"first_reasoning_ms,omitempty"`
 	// ReasoningHidden: the reply reasoned and its stream doesn't tell how
 	// much — sealed or summarised, or streamed with no reasoning count in
@@ -812,7 +812,8 @@ func DecodeWindow(out int, ms, ttft int64) int64 {
 // the time from its first output of any kind to its end (Archivemylife on
 // X): its first content (ttft) or, when it came first, its first sign of
 // reasoning (firstReasoning), streamed or sealed — a reasoning delta, a
-// Responses reasoning item's start, an Anthropic thinking block's start.
+// Responses reasoning item's start (a sealed one's too, once its
+// reasoning streamed), an Anthropic thinking block's start.
 // The wait before either, the vendor reading the prompt, is TTFT's, not
 // the speed's. Every protocol and vendor counts it so; only how its
 // reasoning is seen differs:
