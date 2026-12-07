@@ -21,6 +21,7 @@ window.askResetSheet = function (q) {
   // and the dialog names the one it spends
   const cards = q.resets.each?.length > 1 && q.resets.each.every((c) => c.id) ? q.resets.each : null;
   let chosen = 0;
+  let stopped = false; // a failed ask may have spent; it never re-enables this sheet
   const which = el("p", "lib-confirm reset-which");
   const sooner = el("p", "lib-confirm reset-sooner");
   const cardName = (i, at = resetClock) => {
@@ -73,8 +74,12 @@ window.askResetSheet = function (q) {
   const go = el("button", "text primary", t("Use a reset"));
   go.onclick = async (e) => {
     e.stopPropagation();
+    if (go.disabled) return;
+    ed.dataset.spending = "1";
+    ed.setAttribute("aria-busy", "true");
+    ed.cancel.disabled = true;
     go.disabled = true;
-    go.classList.add("busy");
+    saving(go, t("Using a reset…"));
     try {
       const ask = { user: q.user || "" };
       if (remote) ask.provider = q.provider;
@@ -86,27 +91,55 @@ window.askResetSheet = function (q) {
       delete loginUsage.codex;
       // a ChatGPT API account showing the same plan (samePlan) reads it again too
       delete loginUsage["chatgpt-api"];
-      closeConfirmAsk();
+      delete ed.dataset.spending;
+      ed.removeAttribute("aria-busy");
+      doneSaving(go);
+      closeConfirmAsk(ed);
       status(who + ": " + resetOutcome(out), out.code === "reset" ? "ok" : "err");
       if (editing && view === "providers") renderProviders();
       if (window.autoResetOwnPaint && $("#codexAutoResetRow")) autoResetOwnPaint(prefs);
       loadQuotas();
     } catch (err) {
-      go.disabled = false;
-      go.classList.remove("busy");
-      status(remote ? remoteResetError(err.message) : err.message, "err");
+      // A definite refusal spent nothing, so the same sheet may be tried
+      // again; an answer that may have landed must not offer another click.
+      const unsure = /didn't say in time|may have been|may already have gone through|timed out|timeout|failed to fetch|network|socket|econn|load failed|\b50[234]\b/i.test(err.message);
+      stopped = unsure;
+      delete ed.dataset.spending;
+      ed.removeAttribute("aria-busy");
+      ed.cancel.disabled = false;
+      doneSaving(go);
+      // asking again from this sheet could spend a second credit when the
+      // answer is unknown: a failed answer may have landed, and the next ask
+      // takes the next credit. Only a fresh card may offer another then.
+      go.disabled = unsure;
+      // the reset may already have gone through; a bare "try again" invites a
+      // second spend, so the warning travels with the error
+      const saidErr = remote ? remoteResetError(err.message) : err.message;
+      const warning = !remote && unsure ? " " + t("The last try may have gone through. Check the account before trying again.") : "";
+      status(saidErr + warning, "err");
+      // the card under the sheet must show what is actually left, not the
+      // reading from before the failed (possibly landed) ask
+      loadQuotas();
+      if (editing && view === "providers") renderProviders();
     }
   };
   const cancel = el("button", "text", t("Cancel"));
   cancel.onclick = cancelAsk;
   bar.append(el("span", "grow"), cancel, go);
   ed.append(bar);
+  ed.go = go;
+  ed.cancel = cancel;
   // asked from a provider's editor (roamlog on X): Cancel goes back to it
   if (editing && view === "providers") ed.back = renderProviders;
   confirmAsk = ed;
   openModal(ed);
   $("#modal").classList.add("lib");
-  go.focus();
+  // The sheet morphs out of the pressed button; the main button stays disabled
+  // until that ends, and Cancel takes the focus, so an early Enter cancels.
+  // With reduced motion there is no morph, so it arms at once.
+  go.disabled = true;
+  cancel.focus();
+  setTimeout(() => { if (!stopped) go.disabled = false; }, calm() ? 0 : 440);
 };
 
 // remoteResetError says why a remote magpie used no reset (remote_quotas.go)

@@ -1905,6 +1905,7 @@ type UsageAction struct {
 	Confirm  string            `json:"confirm,omitempty"`
 	Labels   map[string]string `json:"labels,omitempty"`
 	Confirms map[string]string `json:"confirms,omitempty"`
+	Kind     string            `json:"kind,omitempty"`
 }
 
 // ActionResult is what came of a card action: Message is the plugin's
@@ -1934,10 +1935,35 @@ type UsageResets struct {
 	FiveHour int    `json:"fiveHour"`
 	Weekly   int    `json:"weekly"`
 	Team     bool   `json:"team"` // a team plan's, not the person's own
-	Each     []struct {
-		Until  string `json:"until"` // RFC 3339, "": it never runs out
-		Window string `json:"window"`
-	} `json:"each"`
+	// Each is every reset still to be used (UsageReset).
+	Each []UsageReset `json:"each"`
+	// Rewards are invite rewards the vendor owes the account that aren't
+	// spendable cards yet (UsageReward): best-effort, so nil when the
+	// plugin couldn't read them, and never counted in Count.
+	Rewards []UsageReward `json:"rewards,omitempty"`
+}
+
+// UsageReset is one reset still to be used: Until (RFC 3339, "" when it
+// never runs out), Window when the resets are counted by window, ID the
+// vendor's own id of that one (a use by hand names it), and Label a short
+// line about it.
+type UsageReset struct {
+	Until  string `json:"until"`
+	Window string `json:"window"`
+	ID     string `json:"id,omitempty"`
+	Label  string `json:"label,omitempty"`
+}
+
+// UsageReward is an invite reward the vendor owes the account, as the
+// plugin's usage tells it: Status is "pending" (the friend hasn't
+// subscribed yet, or the vendor's hold is on) or "review"; DueAt (RFC
+// 3339, "" when not told) is when it becomes a card; Label is who it is
+// from, the vendor's masked name. It is not a card and never counted with
+// them.
+type UsageReward struct {
+	Status string `json:"status"`
+	DueAt  string `json:"dueAt,omitempty"`
+	Label  string `json:"label,omitempty"`
 }
 
 type UsageWindow struct {

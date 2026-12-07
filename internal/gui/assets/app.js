@@ -9371,6 +9371,11 @@ function frame(ed) {
 function closeModal() {
   const m = $("#modal"), d = m.firstElementChild;
   if (m.hidden) return Promise.resolve();
+  // A request that was sent cannot be taken back by leaving or closing the
+  // page under it: the card may already be spent. The card sheet's own
+  // Escape, backdrop and Cancel already refuse; this is the lock for every
+  // other caller, including a page switch (Ctrl+, opens Settings).
+  if (confirmAsk?.dataset.spending) return Promise.resolve();
   if (m.classList.contains("out")) return modalDone || Promise.resolve();
   m.classList.add("out");
   modalBackground(false);
@@ -16444,19 +16449,11 @@ function renderQuotas(lazy) {
       // balance alone says it in its row)
       const read = !brief && sub.windows?.length && !sub.error && readWhen(shownSub, true);
       if (read) box.append(read);
-      if (!brief && !history && sub.resets?.count && resetsShown()) {
-        const r = el("div", "quota-resets");
-        r.append(resetsWords(sub.resets, sub));
-        // only Codex's are spent from here: a GLM team's are spent on
-        // bigmodel.cn, a plugin's wherever its vendor spends them
-        if (codexResetCard(sub)) {
-          const use = el("button", "text", t("Use a reset"));
-          use.title = resetUseTitle(sub);
-          use.onclick = () => askReset(sub);
-          r.append(use);
-        }
-        box.append(r);
-      }
+      // its resets, and the invite rewards still owed, as one block
+      // (cardactions.js, resetsFill); only Codex's are spent from here: a GLM
+      // team's are spent on bigmodel.cn, a plugin's through its own action
+      const resets = !brief && !history && resetsShown() && resetsRow(sub, "quota-resets");
+      if (resets) box.append(resets);
       // a Claude account at its limit: where its free resets are used
       if (!brief && !history) box.append(claudeResets(sub, "quota-resets", "text"));
       // the plugin's own buttons on its card (auth.usage's actions)
@@ -18019,17 +18016,8 @@ function panelQuotaCard(q, first = false) {
   const spark = ws[0] && !ws[0].tiers ? quotaSpark(q, ws[0]) : null;
   if (spark) card.append(spark);
   if (q.asOf) card.append(el("span", "pq-sub pq-asof", asOfText(q, true)));
-  if (q.resets?.count && resetsShown()) {
-    const r = el("div", "pq-resets");
-    r.append(resetsWords(q.resets, q));
-    if (codexResetCard(q)) { // as on the Usage page
-      const use = el("button", "pq-use", t("Use one…"));
-      use.title = resetUseTitle(q);
-      use.onclick = () => askReset(q);
-      r.append(use);
-    }
-    card.append(r);
-  }
+  const resets = resetsShown() && resetsRow(q, "pq-resets"); // as on the Usage page
+  if (resets) card.append(resets);
   card.append(claudeResets(q, "pq-resets", "pq-use"));
   if (q.actions?.length) card.append(cardActs(q, "pq-resets pq-acts"));
   const policy = autoResetRow(q, "pq-autoreset");
@@ -18128,12 +18116,6 @@ function resetsEach(r) {
     if (c.window === "weekly") return when ? t("Weekly reset runs out {when}", { when }) : t("Weekly reset never runs out");
     return when ? t("Reset {n} runs out {when}", { n: i + 1, when }) : t("Reset {n} never runs out", { n: i + 1 });
   }).join("\n");
-}
-
-// codexResetCard: this computer's Codex card, or a remote magpie's (#3850)
-function codexResetCard(q) {
-  if (!q.resets || q.resets.byWindow) return false;
-  return q.provider === "codex" || !!(q.from && q.user && /^[^/]+\/codex$/.test(q.provider || ""));
 }
 
 // Claude's limit resets (support.claude.com/en/articles/17007452) are
@@ -18565,17 +18547,55 @@ async function askReset(q) {
 // a plugin card's buttons (cardactions.js, loaded when a card has them);
 // once it is, a card drawn again has them at once, not a frame later
 const cardActs = (q, c, r = el("div", c)) => (self.cardActsFill ? cardActsFill(r, q) : import("./cardactions.js").then(() => cardActsFill(r, q), statusErr), r);
+// a card's resets: a plugin's own cards, the invite rewards still owed, or
+// Codex's (cardactions.js, resetsFill). Null when it has nothing to say. The
+// row is made now and filled when the module is in, as the card's buttons are.
+const resetsRow = (q, c) => {
+  const act = q.actions?.find((a) => a.kind === "reset" || a.kind === "settle");
+  if (!act && !q.resets?.rewards?.length) return q.resets?.count ? resetsLine(q, c) : null;
+  const row = el("div", c);
+  self.resetsFill ? resetsFill(row, q) : import("./cardactions.js").then(() => resetsFill(row, q), statusErr);
+  return row;
+};
+// resetsLine: Codex's own reset line and Use, on the same paint as the card.
+// A plugin's own resets, and any account with invite rewards, go through
+// resetsFill above instead.
+function resetsLine(q, c) {
+  const row = el("div", c), r = q.resets, pq = c === "pq-resets";
+  row.append(resetsWords(r, q));
+  // only Codex's are spent from here: a GLM team's are spent on bigmodel.cn,
+  // a plugin's through its own action
+  if (!r.byWindow && (q.provider === "codex" || !!(q.from && q.provider?.endsWith("/codex")))) {
+    const use = el("button", pq ? "pq-use" : "text", t(pq ? "Use one…" : "Use a reset"));
+    use.title = resetUseTitle(q);
+    use.onclick = () => askReset(q);
+    row.append(use);
+  }
+  return row;
+}
 // a Quit's question (quitask.js); unloaded, it quits
 window.askQuit = () => import("./quitask.js").then(() => askQuitSheet(), () => api("window/quit?now=1", {}));
-// closes a confirmation, nothing more (its Cancel, or an OK that only dismisses)
-function cancelAsk(e) { e.stopPropagation(); closeConfirmAsk(); }
+// closes a confirmation, nothing more (its Cancel, or an OK that only dismisses).
+// The owner is the sheet the button belongs to: a late answer from another
+// question must not close the one the reader has open now.
+function cancelAsk(e) {
+  e.stopPropagation();
+  closeConfirmAsk(e.currentTarget?.closest?.(".editor"));
+}
 // About's licenses (notices.js, loaded when opened)
 const showNotices = () => import("./notices.js").then(() => noticesSheet(), statusErr);
-function closeConfirmAsk() {
+function closeConfirmAsk(which) {
   if (!confirmAsk) return;
+  // a result from an older question may not close the one open now
+  if (which && confirmAsk !== which) return;
   // Escape and the backdrop must not expose row actions while a bulk write
   // still holds an older full arrangement. Done is disabled for the same reason.
   if (agentsVisibilitySaving && confirmAsk.classList.contains("ag-manager")) return;
+  // A request that was already sent cannot be taken back by closing the sheet:
+  // the card may already be spent, and a dismissed sheet would look like it
+  // was not. Cancel is disabled too; this is the second lock, for Escape, the
+  // backdrop, and any other caller.
+  if (confirmAsk.dataset.spending) return;
   // one asked from an editor goes back to it rather than close it too
   const back = confirmAsk.back;
   confirmAsk = null;
@@ -22940,6 +22960,11 @@ async function show(v) {
   v = magpie.replacing?.(v) || v;
   if (gatewayMode && GATEWAY_HIDES.includes(v)) v = "providers";
   v = offView(v);
+  // A request that was sent cannot be taken back by leaving the page under
+  // it: the card may already be spent. This is checked before the provider
+  // editor's own cancel/leave branch too, so Ctrl+, from an editor cannot
+  // switch the page under a sent spend.
+  if (confirmAsk?.dataset.spending) return false;
   if (v !== view) {
     if (view === "providers" && (editing !== null || importing || importingApps)) {
       if (!await cancelEdit(true)) return false;

@@ -100,7 +100,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         if (url.includes("panel")) await page.locator('#ptabs [data-ptab="usage"]').click();
         const w = await page.evaluate((lang) => {
           const tr = (s) => (lang === "en" ? s : I18N[lang]?.[s]);
-          return { done: tr("Done"), cancel: tr("Cancel") };
+          return { done: tr("Done"), cancel: tr("Cancel"), warning: tr("The last try may have gone through. Check the card before trying again.") };
         }, lang);
         for (const [k, v] of Object.entries(w)) assert.ok(v, `${lang} has no words for ${k}`);
 
@@ -152,7 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await use.click();
         await ask.locator("button.primary").click();
         await page.locator("#status.err").waitFor();
-        await statusIs(page, "me@fake.example · " + useLabel(lang, 3) + ": " + DOWN);
+        await statusIs(page, "me@fake.example · " + useLabel(lang, 3) + ": " + w.warning + " " + DOWN);
         assert.equal(await ask.isVisible(), true, "the question stays to try again");
 
         // it runs: Done when the plugin says nothing, and the card's new reading

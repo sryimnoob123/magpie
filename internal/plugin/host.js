@@ -3750,10 +3750,16 @@ async function load({ provider, account, proxy }) {
 //     plan?, user? (the account as the service names it), until?,
 //     renew?: "auto" | "off", balance?, error?,
 //     resets?: { count, until?, byWindow?, fiveHour?, weekly?, team?
-//       (a team plan's, not the person's own), each?: [{ until? (ISO or
-//       ms; none: it never runs out), window? ("fiveHour", "weekly") }]
-//       (every reset still to be used) } (the rate-limit resets the
-//       account may spend),
+//       (a team plan's, not the person's own), each?: [{ id? (the
+//       vendor's own id of that reset, which a use by hand names), label?
+//       (a short line about it), until? (ISO or ms; none: it never runs
+//       out), window? ("fiveHour", "weekly") }] (every reset still to be
+//       used), rewards?: [{ status ("pending" or "review": an invite
+//       reward the vendor owes, not a card to spend yet), dueAt? (ISO or
+//       ms), label? (who it is from, as the vendor masks the name) }]
+//       (best-effort: left out when the vendor couldn't be read, and
+//       never counted in count) } (the rate-limit resets the account may
+//       spend),
 //     windows?: [{ name, used (percent, 0–100; left out: the plugin didn't
 //       say, which is no share and not 0%), resetsAt? (ISO or ms),
 //       resetSecs?, display?, amount? / limit? / unit? (the window's own
@@ -3821,12 +3827,51 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
   const u = (await inScope(provider, key, () => a.usage(async () => authCopy(key), JSON.parse(JSON.stringify(p)), usageOptions(signal, printOnly, asked)))) ?? {}
   const when = (v) => {
     if (v === undefined || v === null || v === "") return ""
-    const d = new Date(typeof v === "number" && v < 1e11 ? v * 1000 : v)
-    return isNaN(d) ? "" : d.toISOString()
+    try {
+      const d = new Date(typeof v === "number" && v < 1e11 ? v * 1000 : v)
+      return isNaN(d) ? "" : d.toISOString()
+    } catch {
+      return ""
+    }
   }
   const text = (v) => (typeof v === "string" ? v : "")
   const num = (v) => (typeof v === "number" && isFinite(v) ? v : 0)
+  // counts are integers on Go's side; a fractional count would fail the
+  // whole reading's JSON decode, so it is truncated here, not passed on
+  const int = (v) => (typeof v === "number" && isFinite(v) ? Math.trunc(v) : 0)
   const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : [])
+  // a label is one short line on the card: the long words of a plugin's
+  // own never reach it
+  const label = (v) => (typeof v === "string" ? v.trim().slice(0, 120) : "")
+  // REWARD_STATUS are the states of an invite reward magpie shows: owed
+  // but not yet a card, which is why it isn't counted with them
+  const REWARD_STATUS = ["pending", "review"]
+  // resetsOf is the resets as magpie reads them. A field magpie doesn't
+  // know is dropped here and never passed on; a reward's status or due
+  // date that doesn't read is too, and a reading with no rewards at all
+  // leaves them out rather than saying none are owed.
+  const resetsOf = (r) => {
+    const out = {
+      count: int(r.count), until: when(r.until), byWindow: !!r.byWindow,
+      fiveHour: int(r.fiveHour), weekly: int(r.weekly), team: !!r.team,
+      each: (Array.isArray(r.each) ? r.each : [])
+        .filter((e) => e && typeof e === "object")
+        .slice(0, 50)
+        .map((e) => ({
+          id: text(e.id).trim().slice(0, 200),
+          label: label(e.label),
+          until: when(e.until),
+          window: e.window === "fiveHour" || e.window === "weekly" ? e.window : "",
+        })),
+    }
+    if (Array.isArray(r.rewards)) {
+      out.rewards = r.rewards
+        .filter((w) => w && typeof w === "object" && REWARD_STATUS.includes(w.status))
+        .slice(0, 50)
+        .map((w) => ({ status: w.status, dueAt: when(w.dueAt), label: label(w.label) }))
+    }
+    return out
+  }
   return {
     plan: text(u.plan),
     until: when(u.until),
@@ -3835,16 +3880,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
     error: text(u.error),
     user: text(u.user),
     signIn: ["expired", "kept", "renewed"].includes(u.signIn) ? u.signIn : "",
-    resets:
-      u.resets && typeof u.resets === "object"
-        ? {
-            count: num(u.resets.count), until: when(u.resets.until), byWindow: !!u.resets.byWindow,
-            fiveHour: num(u.resets.fiveHour), weekly: num(u.resets.weekly), team: !!u.resets.team,
-            each: (Array.isArray(u.resets.each) ? u.resets.each : [])
-              .filter((r) => r && typeof r === "object")
-              .map((r) => ({ until: when(r.until), window: r.window === "fiveHour" || r.window === "weekly" ? r.window : "" })),
-          }
-        : null,
+    resets: u.resets && typeof u.resets === "object" ? resetsOf(u.resets) : null,
     windows: (Array.isArray(u.windows) ? u.windows : []).map((w) => ({
       name: text(w?.name),
       used: w?.used == null ? null : Math.max(0, num(w?.used)), // past 100 when overspent; null: not said
@@ -3878,6 +3914,9 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
 //   actions: [{ id ([a-z0-9_-]{1,40}), label, confirm? (asked before it runs),
 //     labels?, confirms? (the same words in the window's other languages,
 //     {"zh": "…", "zh-TW": "…", "ja": "…", "de": "…"}) }]
+// Each action may say kind: "reset" spends a reset card, "settle" settles
+// one whose answer was lost without spending another; any other kind is
+// dropped, and the button stays one magpie runs by its label alone.
 // and the plugin runs one when the user clicks it, never on its own:
 //   auth.action(getAuth, provider, { id, signal }) → {
 //     message? (what came of it, shown on the card), messages? (by language),
@@ -3890,6 +3929,10 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
 // confirm at 300. The ids each account's last reading named are kept,
 // and an action asks only one of those.
 const ACTION_ID = /^[a-z0-9_-]{1,40}$/
+// ACTION_KINDS are the kinds magpie reads: one that spends a reset, one
+// that settles without spending one. Anything else is dropped, so a
+// plugin's typo is no button magpie acts on.
+const ACTION_KINDS = ["reset", "settle"]
 const cardActionIDs = new Map()
 
 function actionsOf(provider, key, a, list) {
@@ -3901,7 +3944,11 @@ function actionsOf(provider, key, a, list) {
       const label = typeof x?.label === "string" ? x.label.trim().slice(0, 40) : ""
       if (!ACTION_ID.test(id) || !label || out.some((o) => o.id === id)) continue
       const labels = inLanguages(x.labels, 40), confirms = inLanguages(x.confirms, 300)
-      out.push({ id, label, confirm: typeof x.confirm === "string" ? x.confirm.trim().slice(0, 300) : "", ...(labels ? { labels } : {}), ...(confirms ? { confirms } : {}) })
+      out.push({
+        id, label, confirm: typeof x.confirm === "string" ? x.confirm.trim().slice(0, 300) : "",
+        ...(labels ? { labels } : {}), ...(confirms ? { confirms } : {}),
+        kind: ACTION_KINDS.includes(x.kind) ? x.kind : "",
+      })
     }
   }
   cardActionIDs.set(provider + "\x00" + key, out.map((o) => o.id))

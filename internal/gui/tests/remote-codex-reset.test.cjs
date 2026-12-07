@@ -108,6 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         answer.error = LATE;
         await ask.locator("button.primary").click();
         await page.waitForFunction((want) => document.querySelector("#status")?.textContent.trim() === want, await say(page, KEYS[2]));
+        assert.equal(await ask.locator("button.primary").isDisabled(), true, "an unknown answer doesn't offer another click");
         await page.keyboard.press("Escape");
         await ask.waitFor({ state: "detached" });
 

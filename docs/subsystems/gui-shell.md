@@ -152,7 +152,7 @@ card's actions stay in the full card only. The cards are
 `panelCard`, which `renderPanelQuota` loads before it draws the tab and
 which falls back to `panelQuotaCard` if the file fails to load. Usage ›
 Allowances in the window has its own cards and table and doesn't follow
-it. `panel-quota-compact.test.cjs` covers it in both engines, all five
+it. A plugin's own reset cards are drawn by [`cardactions.js`](../../internal/gui/assets/cardactions.js)'s `resetsFill`: one block with the count, the first expiry, any pending/review invite rewards, and the plugin's Use. Use opens [`resetsheet.js`](../../internal/gui/assets/resetsheet.js)'s `askResetUseSheet`; Rewards opens its read-only `resetRewardsSheet`. The plugin's `confirm` paragraph is never rendered on the card, and Codex's own reset line and controls above stay as they were. `reset-benefit.test.cjs` covers both sheets at 900px and in the panel at 440px. `panel-quota-compact.test.cjs` covers it in both engines, all five
 languages, at 440 and 360px (Axel Burks on Discord).
 Redrawing the cards preserves their refresh controls and any running turn.
 A read of every card (`loadQuotas`) draws the cards again in one go, as

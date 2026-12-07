@@ -40,6 +40,10 @@ type ResetCredits struct {
 	// lists them, where it only said the first). Empty when the vendor
 	// didn't say.
 	Each []ResetCard `json:"each,omitempty"`
+	// Rewards are invite rewards the vendor owes the account that aren't
+	// spendable resets yet: pending or in review. Best-effort, so nil when
+	// the plugin couldn't read them, and never counted in Count.
+	Rewards []ResetReward `json:"rewards,omitempty"`
 	// WeekEnds is when the account's week, used up at the reading,
 	// renews (weekUsedUp): the GUI says a reset used by itself waits for
 	// it when that is within the hours set (settings' ResetWait). Nil
@@ -54,11 +58,24 @@ type ResetCredits struct {
 // ResetCard is one reset: when it runs out (nil: it never does) and, of
 // resets counted by window, which one's ("fiveHour", "weekly"). ID is a
 // Codex reset's own credit id, which a use by hand names to spend that
-// one rather than the one that runs out first (UseCodexResetCard).
+// one rather than the one that runs out first (UseCodexResetCard), and
+// Label what a plugin says of it on the card, when it says anything.
 type ResetCard struct {
 	Until  *time.Time `json:"until,omitempty"`
 	Window string     `json:"window,omitempty"`
 	ID     string     `json:"id,omitempty"`
+	Label  string     `json:"label,omitempty"`
+}
+
+// ResetReward is an invite reward the vendor owes the account that isn't a
+// spendable reset yet: Status is "pending" or "review", DueAt (nil when
+// not told) when it becomes one, and Label who it is from, as the vendor
+// masks the name. The card shows them apart from the resets and never
+// spends one.
+type ResetReward struct {
+	Status string     `json:"status"`
+	DueAt  *time.Time `json:"dueAt,omitempty"`
+	Label  string     `json:"label,omitempty"`
 }
 
 // sortResetCards puts the resets in the order they run out, one that

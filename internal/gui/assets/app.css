@@ -1476,6 +1476,33 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .reset-ask .reset-pick { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; font-size: 12px; color: var(--muted); }
 .reset-ask .reset-pick .sess-pick { max-width: 100%; }
 .reset-ask .reset-sooner { color: var(--amber); }
+/* a plugin's own resets, and the invite rewards still owed, as one block
+   (cardactions.js, resetsFill): the count leads, when the first runs out
+   under it, the rewards in amber, its two buttons at the end of the count's
+   line. One benefit line, never the plugin's paragraph. */
+.quota-resets.rb, .pq-resets.rb { display: block; }
+.rb-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.rb-count { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--fg); font-weight: calc(550 + var(--ui-shift, 0)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rb-top .text { margin-left: 0; }
+.rb-sub { margin-top: 2px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rb-pending { margin-top: 3px; font-size: 10.5px; color: var(--amber); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* the sheet that spends one (resetsheet.js): the count large, the rest
+   quiet under it, and the rewards it is waiting on in amber. One column, as
+   the other ask sheets' bodies have: a field's name and its control share a
+   line, and a sheet that only says things has no name column. */
+.modal .editor.reset-ask.reset-use > .ebody, .modal .editor.reset-ask.reset-rewards > .ebody { grid-template-columns: minmax(0, 1fr); }
+.reset-use .rb-big { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.reset-use .rb-big b { font-size: 30px; font-weight: calc(600 + var(--ui-shift, 0)); line-height: 1.1; color: var(--fg); }
+.reset-use .rb-big span { font-size: 12px; color: var(--muted); }
+.reset-use .rb-who, .reset-rewards .rb-who { margin-top: 0; color: var(--muted); }
+.reset-use .rb-warn { color: var(--amber); }
+/* the read-only one: a line each, its state left, when it is due right */
+.reset-rewards .rr-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.reset-rewards .rr-k { flex: none; min-width: 58px; font-size: 10px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.reset-rewards .rr-k.pending, .reset-rewards .rr-k.review { color: var(--amber); }
+.reset-rewards .rr-v { flex: 1 1 auto; min-width: 0; color: var(--fg); overflow-wrap: anywhere; }
+.reset-rewards .rr-when { flex: none; color: var(--muted); }
+.reset-rewards .rr-note { margin-top: 12px; color: var(--muted); }
 /* a WorkBuddy account's daily check-in on its Usage card (#694) */
 .wb-checkin { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .wb-checkin .ci-say { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }

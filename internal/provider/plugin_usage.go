@@ -321,13 +321,30 @@ func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
 			q.Resets.Until = &t
 		}
 		for _, e := range r.Each {
-			c := ResetCard{Window: e.Window}
+			// an id or a label is what the vendor said of that reset: the
+			// host capped it already, so it is passed on as it came
+			c := ResetCard{Window: e.Window, ID: e.ID, Label: e.Label}
 			if t, err := time.Parse(time.RFC3339, e.Until); err == nil {
 				c.Until = &t
 			}
 			q.Resets.Each = append(q.Resets.Each, c)
 		}
 		sortResetCards(q.Resets.Each)
+		// an invite reward shows only in the two states magpie knows; a
+		// status past them is dropped here as the host drops it, so a
+		// reading never offers a card out of something else. A due date
+		// that doesn't parse is no date, not a reward left out: the vendor
+		// still owes it.
+		for _, w := range r.Rewards {
+			if w.Status != "pending" && w.Status != "review" {
+				continue
+			}
+			c := ResetReward{Status: w.Status, Label: w.Label}
+			if t, err := time.Parse(time.RFC3339, w.DueAt); err == nil {
+				c.DueAt = &t
+			}
+			q.Resets.Rewards = append(q.Resets.Rewards, c)
+		}
 	}
 	for _, x := range u.Windows {
 		w := QuotaWindow{Name: x.Name, ResetSecs: x.ResetSecs, Display: x.Display,
