@@ -2004,9 +2004,9 @@ func (f *mcpFile) read() (map[string]*Server, error) {
 			out[name] = s
 		}
 	}
-	if (f.Format == fmtPi || f.Format == fmtPiNative || f.Format == fmtDesktop || f.Format == fmtClaude) && err == nil {
-		// Pi's (or Desktop's, or Orca's Claude Code accounts') other files,
-		// the one magpie writes first winning a name
+	if (f.Format == fmtPi || f.Format == fmtPiNative || f.Format == fmtDesktop || f.Format == fmtClaude || f.Format == fmtDsh) && err == nil {
+		// Pi's, Desktop's, Orca's Claude Code accounts' or DeepSeek Harness's
+		// other files (its profiles), the one magpie writes first winning a name
 		for _, p := range append(slices.Clone(f.Also), f.Extra...) {
 			more, _ := (&mcpFile{Path: p, Format: f.Format}).read()
 			for name, s := range more {

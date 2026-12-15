@@ -292,3 +292,30 @@ func TestDshManagerRowsBehindMissingProfileRow(t *testing.T) {
 		t.Fatal("has() said a profile without the row has the server")
 	}
 }
+
+// A server the user keeps only in another DSH profile is read as the
+// agent's own, not only the servers of the first profile (#6858); a name
+// both profiles hold reads as the first profile has it.
+func TestDshReadsAUsersServerInAnotherProfile(t *testing.T) {
+	h := sandbox(t)
+	web := filepath.Join(h, ".dsh/profiles/web/cordis.patch.yml")
+	desk := filepath.Join(h, ".dsh/profiles/desktop/cordis.patch.yml")
+	write(t, web, "[]\n")
+	write(t, desk, "- insert:\n    - id: mcp-server-engram\n      name: \"@deepseek-ai/dsh-mcp-client\"\n      config:\n        serverName: \"engram\"\n        transport: \"stdio\"\n        command: \"engram\"\n")
+	f := &mcpFile{Path: web, Also: []string{desk}, Format: fmtDsh}
+	got, err := f.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := got["engram"]; s == nil || s.Command != "engram" {
+		t.Fatalf("engram, held by the desktop profile only, read as %+v", s)
+	}
+	write(t, web, "- insert:\n    - id: mcp-server-engram\n      name: \"@deepseek-ai/dsh-mcp-client\"\n      config:\n        serverName: \"engram\"\n        transport: \"stdio\"\n        command: \"webcmd\"\n")
+	got, err = f.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := got["engram"]; s == nil || s.Command != "webcmd" {
+		t.Fatalf("engram in both profiles read as %+v, not the first profile's", s)
+	}
+}
