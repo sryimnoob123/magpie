@@ -2411,6 +2411,14 @@ const dshGeminiAPI = "google-generative-ai"
 // on the Chat route.
 const dshGeminiSince = "0.2.2-rc.2"
 
+// dshMcpManagerSince is the first dsh whose MCP server is a row of its own
+// plugin, @deepseek-ai/dsh-mcp-manager/server, beside the manager: 0.2.3-alpha.3
+// exports ./server from @deepseek-ai/dsh-mcp-manager and adds the Connectors
+// tab to the Plugins page, which lists those rows and switches them. An older
+// dsh knows only @deepseek-ai/dsh-mcp-client rows, which still work but are in
+// no list of the page.
+const dshMcpManagerSince = "0.2.3-alpha.3"
+
 // dshKind is one of magpie's routes in llm-pi-ai: its key among the
 // providers (what agent-default-model and a session name it by), the wire
 // protocol it is written with, and the name dsh's model list groups it
@@ -2911,7 +2919,23 @@ func dshBundledVersion(app desktopApp) string {
 // own dsh, whose version magpie doesn't read: a route an old dsh can't
 // read fails its whole config, where a Gemini on the Chat route is only
 // translated.
-func dshSpeaksGemini(path string) bool {
+func dshSpeaksGemini(path string) bool { return dshAtLeast(path, dshGeminiSince) }
+
+// DshUsesMcpManagerRows says every dsh that reads the dsh home holding path
+// takes MCP servers as rows of @deepseek-ai/dsh-mcp-manager/server
+// (dshMcpManagerSince), which its Connectors page lists and its MCP manager
+// mounts. Before that a server is a row of @deepseek-ai/dsh-mcp-client.
+// The readers are dshAtLeast's, with the same "a version not known is too
+// old" rule: a row of a plugin a dsh doesn't know fails its activation, where
+// the client row it wrote before keeps serving.
+func DshUsesMcpManagerRows(path string) bool { return dshAtLeast(path, dshMcpManagerSince) }
+
+// dshAtLeast says every dsh that reads the dsh home holding path is at
+// version first or later: the distro's dsh for a home in WSL; this machine's
+// CLI and desktop app, each where installed, for ~/.dsh. A version not known
+// is taken as too old, and so is DS Bot's own dsh, whose version magpie
+// doesn't read: a config an old dsh can't read fails its whole profile.
+func dshAtLeast(path, first string) bool {
 	if path == "" || genBase(dshListFor(path)) != "dsh" {
 		return false
 	}
@@ -2940,7 +2964,7 @@ func dshSpeaksGemini(path string) bool {
 		return false
 	}
 	for _, v := range vs {
-		if v == "" || v == "unknown" || Newer(dshGeminiSince, v) {
+		if v == "" || v == "unknown" || Newer(first, v) {
 			return false
 		}
 	}

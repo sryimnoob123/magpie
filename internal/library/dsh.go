@@ -1,21 +1,24 @@
 package library
 
-// DeepSeek Harness has no MCP file: a server is a row of the plugin
-// @deepseek-ai/dsh-mcp-client, one a server, which a patch list (a
-// profile's cordis.patch.yml, or config.yaml before profiles) adds with a
-// top-level insert:
+// DeepSeek Harness has no MCP file: a server is a row of a plugin in a
+// profile's patch list (cordis.patch.yml, or config.yaml before profiles),
+// one row a server, which a top-level insert adds. A dsh from 0.2.3-alpha.3
+// on (agent.DshUsesMcpManagerRows) takes rows of
+// @deepseek-ai/dsh-mcp-manager/server, which its MCP manager mounts and its
+// Connectors page lists and switches; before that, and for a dsh whose
+// version is not known, the row is @deepseek-ai/dsh-mcp-client:
 //
 //	- insert: # magpie
 //	    - id: magpie-mcp-fs
-//	      name: "@deepseek-ai/dsh-mcp-client"
+//	      name: "@deepseek-ai/dsh-mcp-manager/server"
 //	      config:
 //	        serverName: fs
 //	        transport: stdio
 //	        command: npx
 //
 // magpie writes each server as an insert of its own, marked; a row the
-// user inserted is read like any other agent's entry, and one by a name
-// magpie writes is taken out of the user's insert for magpie's.
+// user inserted (of either plugin) is read like any other agent's entry, and
+// one by a name magpie writes is taken out of the user's insert for magpie's.
 
 import (
 	"bytes"
@@ -24,16 +27,75 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
 const dshMCPPlugin = "@deepseek-ai/dsh-mcp-client"
+
+// dshMCPManagerPlugin is the server row's plugin from dsh 0.2.3-alpha.3 on:
+// one server the manager mounts for the row's lifetime (dsh-mcp-manager's
+// ./server export). The Connectors page lists these rows, not dsh-mcp-client's.
+const dshMCPManagerPlugin = "@deepseek-ai/dsh-mcp-manager/server"
+
+// dshMcpManagerRows says whether the dsh reading a home takes MCP servers as
+// manager rows; a var for tests.
+var dshMcpManagerRows = agent.DshUsesMcpManagerRows
+
+// dshManagerBundles are the installation bundles that add the mcp-manager
+// row (dsh 0.2.3-alpha.3 through 0.3.0-rc.2): @deepseek-ai/dsh-web-app (the
+// web and desktop profiles) and @deepseek-ai/dsh-sdk-app. A profile built
+// from other bundles (headless, acp-app, sdk-minimal) has no mcpManager
+// service: a manager/server row there waits for it and starts nothing, where
+// dsh-mcp-client needs only tools.
+var dshManagerBundles = map[string]bool{
+	"@deepseek-ai/dsh-web-app": true,
+	"@deepseek-ai/dsh-sdk-app": true,
+}
+
+// dshProfileTakesManagerRows says whether the profile whose patch list is
+// path mounts the MCP manager: its package.json lists such a bundle under
+// dsh.profile.bundles (as dsh writes it). A profile with no package.json, or
+// one that can't be read or names no such bundle, keeps dsh-mcp-client rows.
+func dshProfileTakesManagerRows(path string) bool {
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(path), "package.json"))
+	if err != nil {
+		return false
+	}
+	var pkg struct {
+		Dsh struct {
+			Profile struct {
+				Bundles []string `json:"bundles"`
+			} `json:"profile"`
+		} `json:"dsh"`
+	}
+	if json.Unmarshal(b, &pkg) != nil {
+		return false
+	}
+	for _, name := range pkg.Dsh.Profile.Bundles {
+		if dshManagerBundles[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// dshRowPluginFor is the plugin of the server row for the profile at path:
+// the manager's when the home's dsh knows manager rows (DshManagerRows) and
+// the profile mounts the manager; the client's otherwise.
+func dshRowPluginFor(f *mcpFile, path string) string {
+	if f.DshManagerRows && dshProfileTakesManagerRows(path) {
+		return dshMCPManagerPlugin
+	}
+	return dshMCPPlugin
+}
 
 const dshMark = "- insert: # magpie"
 
@@ -69,10 +131,12 @@ type dshPatches struct {
 	items [][]string
 }
 
-// dshRow is an mcp-client row an insert adds: its item, and its lines in it.
+// dshRow is a server row an insert adds: its item and its lines in it, the
+// plugin it names, and its config.
 type dshRow struct {
 	item, from, to int
 	alone, magpie  bool
+	plugin         string
 	config         map[string]any
 }
 
@@ -171,8 +235,9 @@ func dshValue(n *yaml.Node) any {
 	return v
 }
 
-// rows are the mcp-client rows of the list's top-level inserts, by
-// serverName.
+// rows are the server rows of the list's top-level inserts, by serverName:
+// dsh-mcp-manager's and dsh-mcp-client's alike, so that a profile holding
+// either is read, and a server moves between the two plugins in place.
 func (p *dshPatches) rows() map[string]dshRow {
 	out := map[string]dshRow{}
 	for i, it := range p.items {
@@ -191,7 +256,7 @@ func (p *dshPatches) rows() map[string]dshRow {
 		}
 		for j, r := range ins.Content {
 			name, cfg := mapKey(r, "name"), mapKey(r, "config")
-			if name == nil || name.Value != dshMCPPlugin || cfg == nil || cfg.Kind != yaml.MappingNode {
+			if name == nil || (name.Value != dshMCPPlugin && name.Value != dshMCPManagerPlugin) || cfg == nil || cfg.Kind != yaml.MappingNode {
 				continue
 			}
 			sn := mapKey(cfg, "serverName")
@@ -199,7 +264,7 @@ func (p *dshPatches) rows() map[string]dshRow {
 				continue
 			}
 			row := dshRow{item: i, from: r.Line - 1, to: len(it), alone: len(ins.Content) == 1,
-				magpie: strings.TrimSpace(it[0]) == dshMark}
+				magpie: strings.TrimSpace(it[0]) == dshMark, plugin: name.Value}
 			if j+1 < len(ins.Content) {
 				row.to = ins.Content[j+1].Line - 1
 			}
@@ -213,6 +278,16 @@ func (p *dshPatches) rows() map[string]dshRow {
 		}
 	}
 	return out
+}
+
+// dshRowPlugin is the plugin of the row by that name in the patch list
+// path: dshMCPPlugin, dshMCPManagerPlugin, or "" when there is no such row.
+func dshRowPlugin(path, name string) string {
+	p, err := dshRead(path)
+	if err != nil {
+		return ""
+	}
+	return p.rows()[name].plugin
 }
 
 // take takes the row out: its insert with it when it was the only one.
@@ -244,7 +319,10 @@ func dshEntries(path string) (map[string]map[string]any, error) {
 
 // dshPut writes the server as magpie's insert, in place of magpie's one
 // by that name, or of the user's row, which leaves the user's insert.
-func dshPut(path, name string, o ordered) error {
+// plugin is the row's plugin: dshMCPManagerPlugin for a dsh that lists
+// manager rows, dshMCPPlugin for an older one. A row already there (of either
+// plugin) is replaced in place, so an older client row becomes a manager row.
+func dshPut(path, name string, o ordered, plugin string) error {
 	p, err := dshRead(path)
 	if err != nil {
 		return err
@@ -252,7 +330,7 @@ func dshPut(path, name string, o ordered) error {
 	lines := []string{
 		dshMark,
 		"    - id: magpie-mcp-" + name,
-		"      name: " + dshScalar(dshMCPPlugin),
+		"      name: " + dshScalar(plugin),
 		"      config:",
 	}
 	for _, e := range o {

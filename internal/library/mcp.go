@@ -485,6 +485,12 @@ type mcpFile struct {
 	// server goes (desktop_managed.go): none while it is off magpie's
 	// gateway, which then reaches no remote server
 	Managed []string
+	// DshManagerRows: the dsh reading these patches knows MCP servers as
+	// rows of @deepseek-ai/dsh-mcp-manager/server (dsh 0.2.3-alpha.3 on),
+	// which its Connectors page lists; a profile that doesn't mount the
+	// manager still keeps @deepseek-ai/dsh-mcp-client rows (dshRowPluginFor).
+	// Set by targetOf from the dsh that reads the home.
+	DshManagerRows bool
 }
 
 // takes is whether a server goes into the file: Claude Desktop's remote
@@ -835,7 +841,11 @@ const gooseOldTimeout = 300
 // (callBehind: Codex's tool_timeout_sec missing, Goose's timeout still the
 // gooseOldTimeout every server had), or the startup timeout isn't the
 // one s has (startupBehind). A value the user chose is none of these, so
-// it is left as it is.
+// it is left as it is. A DeepSeek Harness row is behind while a different
+// plugin names it than the profile takes, or a profile it is given to has no
+// row of that server yet: magpie's client rows become the manager's once the
+// dsh knows it (DshManagerRows) and the profile mounts the manager, and back
+// again for a dsh or profile that doesn't.
 func (f *mcpFile) behind(s *Server, old map[string]any) bool {
 	if old != nil && f.startupBehind(s, old) {
 		return true
@@ -847,6 +857,13 @@ func (f *mcpFile) behind(s *Server, old map[string]any) bool {
 	}
 	if f.Format == fmtPiNative && old != nil && len(piDirect(s)) > 0 && (!piExposed(old) || piDirectBefore(s, old)) {
 		return true
+	}
+	if f.Format == fmtDsh && old != nil {
+		for _, p := range f.files() {
+			if got := dshRowPlugin(p, s.Name); got != dshRowPluginFor(f, p) {
+				return true
+			}
+		}
 	}
 	return old != nil && f.callBehind(s, old)
 }
@@ -946,8 +963,10 @@ var callKeys = map[mcpFormat]callKey{
 	// reads the same key for a call (qodercli's bundle, MCP_TOOL_TIMEOUT
 	// unless set). AtomCode's is its own (targets.go)
 	fmtOmp: {key: "timeout", per: 1000},
-	// @deepseek-ai/dsh-mcp-client's config: toolCallTimeoutMs, a tool
-	// call's (lib/index.js, 60000 unless set)
+	// DeepSeek Harness's timeout for one of the server's tools, in
+	// milliseconds: @deepseek-ai/dsh-mcp-client's config and
+	// @deepseek-ai/dsh-mcp-manager/server's entry schema both take
+	// toolCallTimeoutMs (dsh-mcp-client lib/index.js, 60000 unless set)
 	fmtDsh: {key: "toolCallTimeoutMs", per: 1000},
 	// PI-Desktop's timeoutSeconds, 1 to 600: the start's bound, tools/list's
 	// (each page is given the start's, 10s unless set: plugin-mcp.ts
@@ -2000,9 +2019,11 @@ func (f *mcpFile) read() (map[string]*Server, error) {
 	return out, err
 }
 
-// also is the file of each of Also, for formats written file by file.
+// also is the file of each of Also, for formats written file by file: Pi,
+// Claude Code and Desktop accounts, and DeepSeek Harness's profiles (each
+// has its own patch list, and has() checks all of them).
 func (f *mcpFile) also() []*mcpFile {
-	if f.Format != fmtPi && f.Format != fmtDesktop && f.Format != fmtClaude {
+	if f.Format != fmtPi && f.Format != fmtDesktop && f.Format != fmtClaude && f.Format != fmtDsh {
 		return nil
 	}
 	var out []*mcpFile
@@ -2060,7 +2081,11 @@ var owned = map[mcpFormat][]string{
 	// entry again
 	fmtPiNative: {"type", "transport", "httpTransport", "url", "headers", "command", "args", "env"},
 	fmtZCode:    {"type", "url", "headers", "command", "args", "env"},
-	fmtDsh:      {"serverName", "transport", "url", "headers", "command", "args", "env"},
+	// enabled is no field of either dsh plugin's row (dsh-mcp-manager/server
+	// refuses it: a row is on while it exists, off with the row's disabled):
+	// one a user wrote on an old dsh-mcp-client row is dropped when magpie
+	// writes the server again, not carried into a manager row.
+	fmtDsh: {"serverName", "transport", "url", "headers", "command", "args", "env", "enabled"},
 	// enabled, tools, sampling, auth… are the user's, and a timeout
 	// magpie didn't write (callKeys)
 	fmtHermes: {"transport", "url", "headers", "command", "args", "env"},
@@ -2260,7 +2285,7 @@ func (f *mcpFile) putEntry(s *Server, o ordered) error {
 		return edit.SetYAML(f.Path, edit.KV{Path: f.key() + "." + s.Name, Value: o})
 	case fmtDsh:
 		for _, p := range f.files() {
-			if err := dshPut(p, s.Name, o); err != nil {
+			if err := dshPut(p, s.Name, o, dshRowPluginFor(f, p)); err != nil {
 				return err
 			}
 		}

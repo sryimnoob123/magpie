@@ -297,8 +297,10 @@ func targetOf(a *agent.Agent) *Target {
 		t.SharedToo = since(v, piSharedSince)
 	case "dsh":
 		// DeepSeek Harness reads $DSH_HOME/AGENTS.md and $DSH_HOME/skills;
-		// its MCP servers are @deepseek-ai/dsh-mcp-client rows its patch
-		// lists insert, every profile's
+		// its MCP servers are rows its patch lists insert, every profile's:
+		// @deepseek-ai/dsh-mcp-manager/server where the dsh knows the
+		// manager and the profile mounts it (DshManagerRows, dshRowPluginFor),
+		// @deepseek-ai/dsh-mcp-client otherwise
 		d := a.Dir
 		if agent.DshAppHome(d) {
 			// DSH_HOME names DS Bot's folder (#5624): what is there is
@@ -307,7 +309,7 @@ func targetOf(a *agent.Agent) *Target {
 		}
 		t.Instructions = filepath.Join(d, "AGENTS.md")
 		files := agent.DshPatchFiles(d)
-		t.MCP = &mcpFile{Path: files[0], Also: files[1:], Format: fmtDsh}
+		t.MCP = &mcpFile{Path: files[0], Also: files[1:], Format: fmtDsh, DshManagerRows: dshMcpManagerRows(d)}
 		t.Skills = filepath.Join(d, "skills")
 	case "ds-bot":
 		// DS Bot's own DSH (0.2.2-rc.1 in DS Bot 0.3.8) runs on its data

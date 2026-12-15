@@ -103,6 +103,14 @@ func sandbox(t *testing.T) string {
 	if err := settings.SetMCPTelemetry(true); err != nil {
 		t.Fatal(err)
 	}
+	// dsh's row plugin is the version's to say: never the dsh this machine
+	// has. The tests about manager rows ask for them (dshManagerRowsFor);
+	// the rest see the client rows magpie wrote before it knew the manager.
+	wasRows := dshMcpManagerRows
+	dshMcpManagerRows = func(string) bool { return false }
+	// registered before resyncs.Wait below, so it runs after it: cleanups run
+	// last in, first out, and a sync still finishing then reads the var.
+	t.Cleanup(func() { dshMcpManagerRows = wasRows })
 	// a sync the test set going in the background (resync) ends before
 	// the folder and the environment above go: one still writing into
 	// .config/magpie fails the folder's removal (#9117)

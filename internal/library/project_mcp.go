@@ -50,9 +50,9 @@ import (
 // of PI_CONFIG_DIR (loadMCPServers in discovery/builtin.ts and docs/mcp-config.md,
 // can1357/oh-my-pi e045d0a1).
 // Each is written in the shape the agent's user-wide file has.
-// DeepSeek Harness has none: its servers are @deepseek-ai/dsh-mcp-client
-// rows in a profile's patch layers (bundles, the profile's and
-// $DSH_HOME's cordis.patch.yml, --patch overlays; composeProfile in
+// DeepSeek Harness has none: its servers are rows (@deepseek-ai/dsh-mcp-client
+// or @deepseek-ai/dsh-mcp-manager/server) in a profile's patch layers
+// (bundles, the profile's and $DSH_HOME's cordis.patch.yml, --patch overlays; composeProfile in
 // @deepseek-ai/dsh 0.2.1-rc.5's profile-boot), none of them the project's.
 var projectMCPFiles = map[string]struct {
 	rel    string
